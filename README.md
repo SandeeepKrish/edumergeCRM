@@ -4,7 +4,7 @@ A full-stack, role-based **College Admission Management & CRM System** built as 
 
 ---
 
-## 🚀 Live Demo Credentials
+##  Live Demo Credentials
 
 | Role | Email | Password |
 |---|---|---|
@@ -13,8 +13,6 @@ A full-stack, role-based **College Admission Management & CRM System** built as 
 | **Management** | mgmt@college.edu | Mgmt@123 |
 
 ---
-
-## 📸 Screenshots
 
 ### Login Page
 > Glassmorphism dark-themed login with quick demo login buttons
@@ -301,6 +299,4 @@ Built by **Sandeep** as part of the Naukri Assignment for an Admission Managemen
 
 ---
 
-## 📄 License
 
-MIT License
