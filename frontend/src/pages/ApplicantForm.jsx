@@ -46,6 +46,13 @@ export default function ApplicantForm() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    // Explicit validation for required dropdown fields
+    if (!form.program) { toast.error('Please select a Program'); return; }
+    if (!form.academicYear) { toast.error('Please select an Academic Year'); return; }
+    if (!form.gender) { toast.error('Please select Gender'); return; }
+    if (!form.category) { toast.error('Please select Category'); return; }
+    if (!form.quotaType) { toast.error('Please select Quota Type'); return; }
+    if (!form.qualifyingMarks) { toast.error('Please enter Qualifying Marks'); return; }
     setSubmitting(true);
     try {
       const { data } = await api.post('/applicants', form);

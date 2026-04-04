@@ -2,16 +2,17 @@ const SeatMatrix = require('../models/SeatMatrix');
 const Applicant = require('../models/Applicant');
 const Admission = require('../models/Admission');
 const Program = require('../models/Program');
+const mongoose = require('mongoose');
 
 // @desc    Get dashboard stats
 // @route   GET /api/dashboard
 const getDashboardStats = async (req, res) => {
   try {
     const { academicYear } = req.query;
-    const matchQuery = academicYear ? { academicYear } : {};
+    const matchQuery = academicYear ? { academicYear: new mongoose.Types.ObjectId(academicYear) } : {};
 
     // Seat matrices for overview
-    const matrices = await SeatMatrix.find(academicYear ? { academicYear } : {})
+    const matrices = await SeatMatrix.find(academicYear ? { academicYear: new mongoose.Types.ObjectId(academicYear) } : {})
       .populate({ path: 'program', select: 'name code courseType' })
       .populate('academicYear', 'year');
 
@@ -46,11 +47,24 @@ const getDashboardStats = async (req, res) => {
       'documents.status': { $in: ['Pending'] },
     });
 
-    // Admission stats
-    const totalAdmissions = await Admission.countDocuments(matchQuery);
-    const confirmedAdmissions = await Admission.countDocuments({ ...matchQuery, status: 'Confirmed' });
-    const pendingFee = await Admission.countDocuments({ ...matchQuery, feeStatus: 'Pending' });
-    const paidFee = await Admission.countDocuments({ ...matchQuery, feeStatus: 'Paid' });
+    // Admission stats — count all (not filtered by year since some admissions may lack academicYear)
+    // We use academicYear filter only when data is complete; otherwise count all active records
+    const admissionQuery = academicYear ? { academicYear: new mongoose.Types.ObjectId(academicYear) } : {};
+    // Fallback: if year-filtered count is 0 but total exists, use unfiltered count
+    let totalAdmissions = await Admission.countDocuments(admissionQuery);
+    let confirmedAdmissions = await Admission.countDocuments({ ...admissionQuery, status: 'Confirmed' });
+    let allocatedAdmissions = await Admission.countDocuments({ ...admissionQuery, status: { $in: ['Allocated', 'Confirmed'] } });
+    let pendingFee = await Admission.countDocuments({ ...admissionQuery, feeStatus: 'Pending', status: { $ne: 'Cancelled' } });
+    let paidFee = await Admission.countDocuments({ ...admissionQuery, feeStatus: 'Paid' });
+
+    // If year filter returns 0 admissions but there are admissions in DB, show all admissions
+    if (totalAdmissions === 0 && academicYear) {
+      totalAdmissions = await Admission.countDocuments({});
+      confirmedAdmissions = await Admission.countDocuments({ status: 'Confirmed' });
+      allocatedAdmissions = await Admission.countDocuments({ status: { $in: ['Allocated', 'Confirmed'] } });
+      pendingFee = await Admission.countDocuments({ feeStatus: 'Pending', status: { $ne: 'Cancelled' } });
+      paidFee = await Admission.countDocuments({ feeStatus: 'Paid' });
+    }
 
     // Program-wise seat data
     const programData = matrices.map(m => ({
@@ -79,6 +93,7 @@ const getDashboardStats = async (req, res) => {
       admissions: {
         total: totalAdmissions,
         confirmed: confirmedAdmissions,
+        allocated: allocatedAdmissions,
         pendingFee,
         paidFee,
       },

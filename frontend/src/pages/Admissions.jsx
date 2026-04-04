@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { Eye, Search, DollarSign, CheckCircle, Clock } from 'lucide-react';
+import { Eye, Search, DollarSign, CheckCircle, Clock, Layers } from 'lucide-react';
 
 const STATUS_COLORS = {
   Allocated: 'bg-cyan-500/20 text-cyan-300',
@@ -75,9 +75,10 @@ export default function Admissions() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-4 gap-4">
         {[
           { label: 'Total', value: admissions.length, icon: Clock, color: 'text-blue-400' },
+          { label: 'Seats Assigned', value: admissions.filter(a => ['Allocated', 'Confirmed'].includes(a.status)).length, icon: Layers, color: 'text-cyan-400' },
           { label: 'Confirmed', value: admissions.filter(a => a.status === 'Confirmed').length, icon: CheckCircle, color: 'text-emerald-400' },
           { label: 'Fee Pending', value: admissions.filter(a => a.feeStatus === 'Pending' && a.status !== 'Cancelled').length, icon: DollarSign, color: 'text-amber-400' },
         ].map(({ label, value, icon: Icon, color }) => (

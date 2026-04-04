@@ -1,10 +1,10 @@
-# 🎓 EduMerge CRM — Admission Management System
+#  EduMerge CRM — Admission Management System
 
 A full-stack, role-based **College Admission Management & CRM System** built as an assignment project. The system provides end-to-end admission management — from institute setup and seat matrix configuration to applicant management, seat allocation, and admission confirmation — all with real-time quota enforcement.
 
 ---
 
-##  Live Demo Credentials
+## Live Demo Credentials
 
 | Role | Email | Password |
 |---|---|---|
@@ -13,6 +13,8 @@ A full-stack, role-based **College Admission Management & CRM System** built as 
 | **Management** | mgmt@college.edu | Mgmt@123 |
 
 ---
+
+## Screenshots
 
 ### Login Page
 > Glassmorphism dark-themed login with quick demo login buttons
@@ -25,7 +27,7 @@ A full-stack, role-based **College Admission Management & CRM System** built as 
 
 ---
 
-## 🏗️ Tech Stack
+##  Tech Stack
 
 ### Frontend
 | Technology | Purpose |

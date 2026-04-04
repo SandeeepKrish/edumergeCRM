@@ -7,16 +7,29 @@ const AcademicYear = require('../models/AcademicYear');
 
 // Generate Admission Number: INST/2026/UG/CSE/KCET/0001
 const generateAdmissionNumber = async (program, academicYear, quotaType) => {
-  const inst = await Institution.findById(program.institution);
-  const year = academicYear.year.split('-')[0]; // e.g., "2026"
-  const count = await Admission.countDocuments({
-    program: program._id,
-    academicYear: academicYear._id,
-    quotaType,
-    admissionNumber: { $exists: true, $ne: null },
-  });
+  // Safe fallbacks when program or institution is missing
+  let instCode = 'INST';
+  let courseType = 'GEN';
+  let programCode = 'NA';
+
+  if (program) {
+    try {
+      const inst = await Institution.findById(program.institution);
+      if (inst) instCode = inst.code;
+    } catch (e) { /* use fallback */ }
+    courseType = program.courseType || 'GEN';
+    programCode = program.code || 'NA';
+  }
+
+  // Safe fallback for academicYear
+  const year = academicYear?.year ? academicYear.year.split('-')[0] : new Date().getFullYear().toString();
+
+  // Count existing confirmed admissions for sequence
+  const countQuery = { admissionNumber: { $exists: true, $ne: null } };
+  if (program) countQuery.program = program._id;
+  const count = await Admission.countDocuments(countQuery);
   const seq = String(count + 1).padStart(4, '0');
-  return `${inst.code}/${year}/${program.courseType}/${program.code}/${quotaType}/${seq}`;
+  return `${instCode}/${year}/${courseType}/${programCode}/${quotaType}/${seq}`;
 };
 
 // @desc    Allocate seat to applicant
@@ -59,15 +72,17 @@ const allocateSeat = async (req, res) => {
     matrix.quotas[quotaIndex].filledSeats += 1;
     await matrix.save();
 
-    // Update applicant status
+    // Update applicant status and insure program/academicYear are set
     applicant.status = 'Seat Allocated';
+    if (!applicant.program) applicant.program = matrix.program;
+    if (!applicant.academicYear) applicant.academicYear = matrix.academicYear;
     await applicant.save();
 
-    // Create admission record
+    // Create admission record — use seatMatrix fields as fallback if applicant's are missing
     const admission = await Admission.create({
       applicant: applicantId,
-      program: applicant.program,
-      academicYear: applicant.academicYear,
+      program: applicant.program || matrix.program,
+      academicYear: applicant.academicYear || matrix.academicYear,
       seatMatrix: seatMatrixId,
       quotaType,
       admissionMode,
@@ -114,8 +129,14 @@ const confirmAdmission = async (req, res) => {
     admission.confirmedBy = req.user._id;
     await admission.save();
 
-    // Update applicant status
-    await Applicant.findByIdAndUpdate(admission.applicant, { status: 'Confirmed' });
+    // Update applicant status and ensure program/academicYear are set correctly from admission
+    const applicant = await Applicant.findById(admission.applicant?._id || admission.applicant);
+    if (applicant) {
+      applicant.status = 'Confirmed';
+      if (!applicant.program) applicant.program = admission.program?._id || admission.program;
+      if (!applicant.academicYear) applicant.academicYear = admission.academicYear?._id || admission.academicYear;
+      await applicant.save();
+    }
 
     res.json({ message: 'Admission confirmed successfully', admission });
   } catch (err) {

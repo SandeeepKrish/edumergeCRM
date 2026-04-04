@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { ArrowLeft, CheckCircle, Clock, AlertCircle, DollarSign, GraduationCap, FileText, User } from 'lucide-react';
+import { ArrowLeft, CheckCircle, Clock, AlertCircle, DollarSign, GraduationCap, FileText, User, Edit2, Save, X } from 'lucide-react';
 
 const DOC_STATUS_COLORS = {
   Pending: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
@@ -20,18 +20,33 @@ export default function ApplicantDetail() {
   const [allocating, setAllocating] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [selectedMatrix, setSelectedMatrix] = useState('');
+  const [selectedQuota, setSelectedQuota] = useState('');
   const [availabilityInfo, setAvailabilityInfo] = useState(null);
+  const [editingAcademic, setEditingAcademic] = useState(false);
+  const [editForm, setEditForm] = useState({});
+  const [programs, setPrograms] = useState([]);
+  const [academicYears, setAcademicYears] = useState([]);
 
   useEffect(() => { loadData(); }, [id]);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const [appRes, admRes] = await Promise.all([
+      const [appRes, progRes, yearRes] = await Promise.all([
         api.get(`/applicants/${id}`),
-        api.get('/admissions', { params: {} }).then(r => r.data.find(a => a.applicant?._id === id || a.applicant === id)).catch(() => null),
+        api.get('/programs'),
+        api.get('/academic-years'),
       ]);
       setApplicant(appRes.data);
+      setPrograms(progRes.data);
+      setAcademicYears(yearRes.data);
+      // Pre-fill edit form
+      setEditForm({
+        program: appRes.data.program?._id || appRes.data.program || '',
+        academicYear: appRes.data.academicYear?._id || appRes.data.academicYear || '',
+        quotaType: appRes.data.quotaType || '',
+        entryType: appRes.data.entryType || 'Regular',
+      });
 
       // Find admission for this applicant
       const admData = await api.get('/admissions').then(r => r.data.find(a =>
@@ -39,11 +54,11 @@ export default function ApplicantDetail() {
       )).catch(() => null);
       setAdmission(admData || null);
 
-      // Load seat matrices for this program
-      if (appRes.data.program) {
-        const mRes = await api.get('/seat-matrix', { params: { program: appRes.data.program._id || appRes.data.program } });
-        setSeatMatrices(mRes.data);
-      }
+      // Load seat matrices — filter by program if available, otherwise load all
+      const programId = appRes.data.program?._id || appRes.data.program;
+      const matrixParams = programId ? { program: programId } : {};
+      const mRes = await api.get('/seat-matrix', { params: matrixParams });
+      setSeatMatrices(mRes.data);
     } catch (e) {
       toast.error('Failed to load applicant');
     } finally {
@@ -66,33 +81,46 @@ export default function ApplicantDetail() {
 
   const checkAvailability = async (matrixId) => {
     setSelectedMatrix(matrixId);
-    if (!matrixId) { setAvailabilityInfo(null); return; }
-    try {
-      const { data } = await api.get('/seat-matrix/availability', {
-        params: { program: applicant.program._id, academicYear: applicant.academicYear._id, quotaType: applicant.quotaType }
-      });
-      setAvailabilityInfo(data);
-    } catch (e) {
-      setAvailabilityInfo(null);
+    setAvailabilityInfo(null);
+    if (!matrixId) return;
+    // Find the selected matrix's quotas to set default quota
+    const matrix = seatMatrices.find(m => m._id === matrixId);
+    if (matrix) {
+      // Default: use applicant's quota if available in matrix, else first available quota
+      const hasApplicantQuota = matrix.quotas.some(q => q.type === applicant.quotaType);
+      setSelectedQuota(hasApplicantQuota ? applicant.quotaType : (matrix.quotas[0]?.type || ''));
     }
   };
 
   const allocateSeat = async () => {
     if (!selectedMatrix) { toast.error('Select a seat matrix'); return; }
+    if (!selectedQuota) { toast.error('Select a quota type'); return; }
     setAllocating(true);
     try {
       const { data } = await api.post('/admissions/allocate', {
         applicantId: id,
         seatMatrixId: selectedMatrix,
-        quotaType: applicant.quotaType,
-        admissionMode: ['KCET', 'COMEDK', 'SNQ'].includes(applicant.quotaType) ? 'Government' : 'Management',
+        quotaType: selectedQuota,
+        admissionMode: ['KCET', 'COMEDK', 'SNQ'].includes(selectedQuota) ? 'Government' : 'Management',
       });
-      toast.success(`Seat allocated! ${data.remainingSeats} seats remaining in ${applicant.quotaType}`);
+      toast.success(`Seat allocated! ${data.remainingSeats} seats remaining in ${selectedQuota}`);
       loadData();
     } catch (e) {
       toast.error(e.response?.data?.message || 'Seat allocation failed');
     } finally {
       setAllocating(false);
+    }
+  };
+
+  const saveAcademicDetails = async () => {
+    try {
+      const updated = await api.put(`/applicants/${id}`, editForm);
+      toast.success('Academic details updated!');
+      setEditingAcademic(false);
+      // Reload everything so seat matrices update too
+      loadData();
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Failed to update');
     }
   };
 
@@ -162,6 +190,20 @@ export default function ApplicantDetail() {
         </div>
       )}
 
+      {/* Warning: Missing program or academic year */}
+      {(!applicant.program || !applicant.academicYear) && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-amber-300 font-medium text-sm">Incomplete Applicant Profile</p>
+            <p className="text-amber-400/70 text-xs mt-1">
+              This applicant is missing {!applicant.program ? 'a Program' : ''}{!applicant.program && !applicant.academicYear ? ' and ' : ''}{!applicant.academicYear ? 'an Academic Year' : ''}.
+              All available seat matrices are shown. Please select one with <strong>{applicant.quotaType}</strong> quota seats available.
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Left: Details */}
         <div className="lg:col-span-2 space-y-4">
@@ -184,28 +226,89 @@ export default function ApplicantDetail() {
             </div>
           </div>
 
-          {/* Academic Info */}
+          {/* Academic Info - Editable for Applied status */}
           <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
-            <h2 className="text-white font-semibold mb-3 flex items-center gap-2"><FileText className="w-4 h-4 text-cyan-400" /> Academic Details</h2>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-              {[
-                ['Qualifying Exam', applicant.qualifyingExam],
-                ['Marks', `${applicant.qualifyingMarks}%`],
-                ['Board', applicant.qualifyingBoard || '—'],
-                ['Year', applicant.qualifyingYear || '—'],
-                ['Program', applicant.program?.name],
-                ['Course Type', applicant.program?.courseType],
-                ['Entry Type', applicant.entryType],
-                ['Quota', applicant.quotaType],
-                ['Allotment No.', applicant.allotmentNumber || '—'],
-                ['Academic Year', applicant.academicYear?.year],
-              ].map(([k, v]) => (
-                <div key={k}>
-                  <span className="text-slate-400">{k}: </span>
-                  <span className="text-white">{v}</span>
-                </div>
-              ))}
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-white font-semibold flex items-center gap-2"><FileText className="w-4 h-4 text-cyan-400" /> Academic Details</h2>
+              {!['Confirmed', 'Cancelled', 'Rejected'].includes(applicant.status) && !editingAcademic && (
+                <button onClick={() => setEditingAcademic(true)}
+                  className="flex items-center gap-1 text-xs text-violet-400 hover:text-violet-300 border border-violet-500/30 px-2 py-1 rounded-lg transition">
+                  <Edit2 className="w-3 h-3" /> Edit
+                </button>
+              )}
             </div>
+
+            {editingAcademic ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Program *</label>
+                    <select value={editForm.program} onChange={e => setEditForm({...editForm, program: e.target.value})}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-600 rounded-lg text-white text-xs focus:outline-none focus:border-violet-500">
+                      <option value="">Select Program</option>
+                      {programs.map(p => <option key={p._id} value={p._id}>{p.name} ({p.courseType})</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Academic Year *</label>
+                    <select value={editForm.academicYear} onChange={e => setEditForm({...editForm, academicYear: e.target.value})}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-600 rounded-lg text-white text-xs focus:outline-none focus:border-violet-500">
+                      <option value="">Select Year</option>
+                      {academicYears.map(y => <option key={y._id} value={y._id}>{y.year}{y.isCurrent ? ' (Current)' : ''}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Quota Type {applicant.status === 'Seat Allocated' ? <span className="text-amber-400">(locked after allocation)</span> : '*'}
+                    </label>
+                    <select value={editForm.quotaType} onChange={e => setEditForm({...editForm, quotaType: e.target.value})}
+                      disabled={applicant.status === 'Seat Allocated'}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-600 rounded-lg text-white text-xs focus:outline-none focus:border-violet-500 disabled:opacity-50 disabled:cursor-not-allowed">
+                      <option value="">Select Quota</option>
+                      {['KCET', 'COMEDK', 'Management', 'NRI', 'SNQ'].map(q => <option key={q} value={q}>{q}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Entry Type</label>
+                    <select value={editForm.entryType} onChange={e => setEditForm({...editForm, entryType: e.target.value})}
+                      className="w-full px-2 py-1.5 bg-slate-900 border border-slate-600 rounded-lg text-white text-xs focus:outline-none focus:border-violet-500">
+                      <option value="Regular">Regular</option>
+                      <option value="Lateral">Lateral</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <button onClick={() => setEditingAcademic(false)}
+                    className="flex-1 py-1.5 border border-slate-600 text-slate-400 rounded-lg text-xs hover:bg-slate-700 transition flex items-center justify-center gap-1">
+                    <X className="w-3 h-3" /> Cancel
+                  </button>
+                  <button onClick={saveAcademicDetails}
+                    className="flex-1 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-xs font-medium transition flex items-center justify-center gap-1">
+                    <Save className="w-3 h-3" /> Save Changes
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                {[
+                  ['Qualifying Exam', applicant.qualifyingExam],
+                  ['Marks', `${applicant.qualifyingMarks}%`],
+                  ['Board', applicant.qualifyingBoard || '—'],
+                  ['Year', applicant.qualifyingYear || '—'],
+                  ['Program', applicant.program?.name || <span className="text-amber-400 text-xs">Not set</span>],
+                  ['Course Type', applicant.program?.courseType || '—'],
+                  ['Entry Type', applicant.entryType],
+                  ['Quota', applicant.quotaType],
+                  ['Allotment No.', applicant.allotmentNumber || '—'],
+                  ['Academic Year', applicant.academicYear?.year || <span className="text-amber-400 text-xs">Not set</span>],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <span className="text-slate-400">{k}: </span>
+                    <span className="text-white">{v}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Documents */}
@@ -242,9 +345,41 @@ export default function ApplicantDetail() {
                   <select value={selectedMatrix} onChange={e => checkAvailability(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-sm focus:outline-none focus:border-violet-500">
                     <option value="">Select Matrix</option>
-                    {seatMatrices.map(m => <option key={m._id} value={m._id}>{m.academicYear?.year}</option>)}
+                    {seatMatrices.map(m => (
+                      <option key={m._id} value={m._id}>
+                        {m.program?.name ? `${m.program.name} · ` : ''}{m.academicYear?.year}
+                        {m.quotas.find(q => q.type === applicant.quotaType)
+                          ? ` (${m.quotas.find(q => q.type === applicant.quotaType).totalSeats - m.quotas.find(q => q.type === applicant.quotaType).filledSeats} ${applicant.quotaType} left)`
+                          : ' ⚠ No matching quota'}
+                      </option>
+                    ))}
                   </select>
                 </div>
+
+                {/* Quota override — shown after matrix is selected */}
+                {selectedMatrix && (() => {
+                  const matrix = seatMatrices.find(m => m._id === selectedMatrix);
+                  return matrix ? (
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">Quota Type <span className="text-slate-500">(auto-selected, can change)</span></label>
+                      <select value={selectedQuota} onChange={e => setSelectedQuota(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-white text-sm focus:outline-none focus:border-violet-500">
+                        <option value="">Select Quota</option>
+                        {matrix.quotas.map(q => {
+                          const avail = q.totalSeats - q.filledSeats;
+                          return (
+                            <option key={q.type} value={q.type} disabled={avail <= 0}>
+                              {q.type} — {avail > 0 ? `${avail} seats available` : 'FULL'}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      {applicant.quotaType && !matrix.quotas.find(q => q.type === applicant.quotaType) && (
+                        <p className="text-amber-400 text-xs mt-1">⚠ Applicant's quota ({applicant.quotaType}) not in this matrix. Select an available quota above.</p>
+                      )}
+                    </div>
+                  ) : null;
+                })()}
 
                 {availabilityInfo && (
                   <div className={`p-3 rounded-lg text-sm ${availabilityInfo.isAvailable ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400' : 'bg-red-500/10 border border-red-500/30 text-red-400'}`}>
